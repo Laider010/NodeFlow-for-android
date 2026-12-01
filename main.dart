@@ -1,34 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 import 'diagram_page.dart';
 import 'models.dart';
+import 'storage.dart';
 
-void main() => runApp(const MyApp());
-
-class MyApp extends StatefulWidget {
-  const MyApp({super.key});
-
-  @override
-  State<MyApp> createState() => _MyAppState();
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = AppSettings();
+  await settings.load();
+  final data = await Storage.loadDiagram();
+  runApp(MyApp(settings: settings, initial: data));
 }
 
-class _MyAppState extends State<MyApp> {
-  final AppSettings _settings = AppSettings();
+class MyApp extends StatelessWidget {
+  final AppSettings settings;
+  final DiagramData initial;
 
-  @override
-  void dispose() {
-    _settings.dispose();
-    super.dispose();
-  }
+  const MyApp({super.key, required this.settings, required this.initial});
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _settings,
+      listenable: settings,
       builder: (context, _) {
         return MaterialApp(
           title: 'Схемы',
           debugShowCheckedModeBanner: false,
-          themeMode: _settings.themeMode,
+          themeMode: settings.themeMode,
           theme: ThemeData(
             colorSchemeSeed: Colors.indigo,
             brightness: Brightness.light,
@@ -39,7 +36,7 @@ class _MyAppState extends State<MyApp> {
             brightness: Brightness.dark,
             useMaterial3: true,
           ),
-          home: DiagramPage(settings: _settings),
+          home: DiagramPage(settings: settings, initial: initial),
         );
       },
     );

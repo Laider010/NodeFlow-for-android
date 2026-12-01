@@ -1,32 +1,83 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'field_painter.dart';
 import 'models.dart';
 import 'settings_sheet.dart';
+import 'storage.dart';
 import 'widgets.dart';
 
 class DiagramPage extends StatefulWidget {
   final AppSettings settings;
-  const DiagramPage({super.key, required this.settings});
+  final DiagramData initial;
+  const DiagramPage({super.key, required this.settings, required this.initial});
 
   @override
   State<DiagramPage> createState() => _DiagramPageState();
 }
 
-class _DiagramPageState extends State<DiagramPage> {
-  final List<Block> _blocks = [
-    Block(1, const Offset(30, 40), 'Начало'),
-    Block(2, const Offset(190, 190), 'Шаг'),
-  ];
-  final List<Link> _links = [Link(1, 2)];
-  int _nextId = 3;
+class _DiagramPageState extends State<DiagramPage>
+    with WidgetsBindingObserver {
+  late final List<Block> _blocks = List.of(widget.initial.blocks);
+  late final List<Link> _links = List.of(widget.initial.links);
+  late int _nextId = widget.initial.nextId;
   int? _selectedId;
   bool _connecting = false;
 
   // Вид: масштаб и сдвиг поля
-  double _scale = 1.0;
-  Offset _offset = Offset.zero;
+  late double _scale = widget.initial.scale;
+  late Offset _offset = widget.initial.offset;
   Size _viewSize = Size.zero;
+
+  // Автосохранение
+  Timer? _saveTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
+    _saveNow();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Сворачивание или закрытие приложения: сохраняем сразу
+    if (state != AppLifecycleState.resumed) {
+      _saveTimer?.cancel();
+      _saveNow();
+    }
+  }
+
+  // Любое изменение экрана запускает отложенное сохранение
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 500), _saveNow);
+  }
+
+  void _saveNow() {
+    Storage.saveDiagram(
+      DiagramData(
+        blocks: _blocks,
+        links: _links,
+        nextId: _nextId,
+        scale: _scale,
+        offset: _offset,
+      ),
+    );
+  }
 
   // Отслеживание пальцев для жестов двумя пальцами
   final Map<int, Offset> _pointers = {};
