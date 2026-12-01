@@ -29,3 +29,4 @@ jobs:
         with:
           name: diagram-editor-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+        
