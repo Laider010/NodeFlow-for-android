@@ -20,11 +20,13 @@ class FieldPainter extends CustomPainter {
     required this.offset,
   });
 
-  Offset _border(Offset center, Offset toward) {
+  Offset _border(Offset center, Offset toward, Size size) {
     final d = toward - center;
     if (d == Offset.zero) return center;
-    final tx = d.dx.abs() < 1e-6 ? double.infinity : (kBlockW / 2) / d.dx.abs();
-    final ty = d.dy.abs() < 1e-6 ? double.infinity : (kBlockH / 2) / d.dy.abs();
+    final tx =
+        d.dx.abs() < 1e-6 ? double.infinity : (size.width / 2) / d.dx.abs();
+    final ty =
+        d.dy.abs() < 1e-6 ? double.infinity : (size.height / 2) / d.dy.abs();
     return center + d * math.min(tx, ty);
   }
 
@@ -61,11 +63,12 @@ class FieldPainter extends CustomPainter {
       final b = byId[l.to];
       if (a == null || b == null) continue;
 
-      const half = Offset(kBlockW / 2, kBlockH / 2);
-      final ca = a.pos + half;
-      final cb = b.pos + half;
-      final start = _border(ca, cb);
-      final end = _border(cb, ca);
+      final sa = a.size;
+      final sb = b.size;
+      final ca = a.pos + Offset(sa.width / 2, sa.height / 2);
+      final cb = b.pos + Offset(sb.width / 2, sb.height / 2);
+      final start = _border(ca, cb, sa);
+      final end = _border(cb, ca, sb);
 
       canvas.drawLine(start, end, line);
 
