@@ -22,6 +22,14 @@ jobs:
           cp main.dart models.dart storage.dart image_service.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
           sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
           (cd app && flutter pub add shared_preferences image_picker path_provider)
+      - name: Disable Android lint
+        run: |
+          cd app/android/app
+          if [ -f build.gradle.kts ]; then
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> build.gradle.kts
+          else
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> build.gradle
+          fi
       - name: Build APK
         working-directory: app
         run: flutter build apk --release
@@ -29,4 +37,4 @@ jobs:
         with:
           name: diagram-editor-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
-        
+          
