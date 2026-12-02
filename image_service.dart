@@ -1,11 +1,50 @@
-// Версия image_service.dart ТОЛЬКО для DartPad: картинки отключены.
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
-const bool kImagesSupported = false;
+/// Работа с картинками на телефоне (выбор из галереи, показ, удаление).
+const bool kImagesSupported = true;
 
-Future<String?> pickImage() async => null;
+/// Открывает галерею, копирует выбранную картинку в папку приложения
+/// и возвращает путь к копии. Если выбор отменён, возвращает null.
+Future<String?> pickImage() async {
+  try {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 85,
+    );
+    if (picked == null) return null;
 
-Widget buildImage(String path) =>
-    const Center(child: Icon(Icons.image_not_supported_outlined));
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/images');
+    if (!await dir.exists()) await dir.create(recursive: true);
 
-Future<void> deleteImage(String path) async {}
+    final name = '${DateTime.now().microsecondsSinceEpoch}.jpg';
+    final saved = await File(picked.path).copy('${dir.path}/$name');
+    return saved.path;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Показывает картинку, заполняя всё доступное место.
+Widget buildImage(String path) {
+  return Image.file(
+    File(path),
+    fit: BoxFit.cover,
+    cacheWidth: 600,
+    gaplessPlayback: true,
+    errorBuilder: (context, error, stack) =>
+        const Center(child: Icon(Icons.broken_image_outlined)),
+  );
+}
+
+/// Удаляет файл картинки, когда блок удалён.
+Future<void> deleteImage(String path) async {
+  try {
+    await File(path).delete();
+  } catch (_) {}
+}
