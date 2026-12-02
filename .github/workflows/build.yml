@@ -19,9 +19,9 @@ jobs:
       - name: Create Flutter project
         run: |
           flutter create --project-name diagram_editor app
-          cp main.dart models.dart storage.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
+          cp main.dart models.dart storage.dart image_service.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
           sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
-          (cd app && flutter pub add shared_preferences)
+          (cd app && flutter pub add shared_preferences image_picker path_provider)
       - name: Build APK
         working-directory: app
         run: flutter build apk --release
@@ -29,4 +29,4 @@ jobs:
         with:
           name: diagram-editor-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
-          
+        
