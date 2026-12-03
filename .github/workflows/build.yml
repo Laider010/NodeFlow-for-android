@@ -22,10 +22,24 @@ jobs:
           cp main.dart models.dart storage.dart image_service.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
           sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
           (cd app && flutter pub add shared_preferences image_picker path_provider)
+      - name: Add assets
+        run: |
+          mkdir -p app/assets
+          cp images/placeholder_dark.jpg images/placeholder_light.jpg app/assets/
+          python3 - << 'PY'
+          import re
+          p = 'app/pubspec.yaml'
+          s = open(p, encoding='utf-8').read()
+          s = re.sub(r'(?m)^([ \t]*)uses-material-design:[ \t]*true[ \t]*$',
+                     lambda m: m.group(0) + '\n' + m.group(1) + 'assets:\n' + m.group(1) + '  - assets/',
+                     s, count=1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          grep -q "assets/" app/pubspec.yaml || (echo "assets were not added to pubspec" && exit 1)
       - name: App name and icon
         run: |
           sed -i 's/android:label="[^"]*"/android:label="NodeFlow"/' app/android/app/src/main/AndroidManifest.xml
-          cp icon.png icon_foreground.png app/
+          cp images/icon.png images/icon_foreground.png app/
           cat > app/flutter_launcher_icons.yaml << 'EOF'
           flutter_launcher_icons:
             android: true
