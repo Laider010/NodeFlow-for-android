@@ -19,7 +19,7 @@ jobs:
       - name: Create Flutter project
         run: |
           flutter create --project-name diagram_editor app
-          cp main.dart models.dart storage.dart image_service.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
+          cp main.dart models.dart storage.dart image_service.dart l10n.dart menu.dart home_page.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
           sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
           (cd app && flutter pub add shared_preferences image_picker path_provider)
       - name: Add assets
