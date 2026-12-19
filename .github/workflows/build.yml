@@ -36,19 +36,52 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           PY
           grep -q "assets/" app/pubspec.yaml || (echo "assets were not added to pubspec" && exit 1)
-      - name: App name and icon
+      - name: App name
         run: |
           sed -i 's/android:label="[^"]*"/android:label="NodeFlow"/' app/android/app/src/main/AndroidManifest.xml
-          cp images/icon.png images/icon_foreground.png app/
-          cat > app/flutter_launcher_icons.yaml << 'EOF'
-          flutter_launcher_icons:
-            android: true
-            ios: false
-            image_path: "icon.png"
-            adaptive_icon_background: "#FFFFFF"
-            adaptive_icon_foreground: "icon_foreground.png"
-          EOF
-          (cd app && flutter pub add --dev flutter_launcher_icons && dart run flutter_launcher_icons)
+      - name: App icon
+        # Если значок не получится, приложение всё равно соберётся
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/iconenv
+          /tmp/iconenv/bin/pip install --quiet pillow
+          /tmp/iconenv/bin/python - << 'PY'
+          import os
+          from PIL import Image
+
+          res = 'app/android/app/src/main/res'
+          icon = Image.open('images/icon.png').convert('RGBA')
+          fg = Image.open('images/icon_foreground.png').convert('RGBA')
+
+          legacy = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          adaptive = {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}
+
+          # обычные значки
+          for d, size in legacy.items():
+              os.makedirs(res + '/mipmap-' + d, exist_ok=True)
+              icon.resize((size, size), Image.LANCZOS).save(res + '/mipmap-' + d + '/ic_launcher.png')
+
+          # передний план адаптивного значка
+          for d, size in adaptive.items():
+              os.makedirs(res + '/drawable-' + d, exist_ok=True)
+              fg.resize((size, size), Image.LANCZOS).save(res + '/drawable-' + d + '/ic_launcher_foreground.png')
+
+          # адаптивный значок: белый фон и рисунок сверху
+          os.makedirs(res + '/mipmap-anydpi-v26', exist_ok=True)
+          with open(res + '/mipmap-anydpi-v26/ic_launcher.xml', 'w') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                      '    <background android:drawable="@color/ic_launcher_background"/>\n'
+                      '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
+                      '</adaptive-icon>\n')
+          os.makedirs(res + '/values', exist_ok=True)
+          with open(res + '/values/ic_launcher_background.xml', 'w') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<resources>\n'
+                      '    <color name="ic_launcher_background">#FFFFFF</color>\n'
+                      '</resources>\n')
+          print('icon files written')
+          PY
       - name: Disable Android lint
         run: |
           cd app/android/app
@@ -64,4 +97,3 @@ jobs:
         with:
           name: diagram-editor-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
-          
