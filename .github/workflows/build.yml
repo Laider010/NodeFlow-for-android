@@ -19,7 +19,7 @@ jobs:
       - name: Create Flutter project
         run: |
           flutter create --project-name diagram_editor app
-          cp main.dart models.dart storage.dart image_service.dart l10n.dart menu.dart ui_kit.dart home_page.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
+          cp main.dart models.dart storage.dart image_service.dart l10n.dart menu.dart ui_kit.dart classic_settings.dart file_service.dart transfer.dart home_page.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
           sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
           (cd app && flutter pub add shared_preferences image_picker path_provider)
       - name: Add assets
@@ -82,6 +82,66 @@ jobs:
                       '</resources>\n')
           print('icon files written')
           PY
+      - name: File access (export and import)
+        run: |
+          MAIN=$(find app/android/app/src/main -name MainActivity.kt | head -n 1)
+          PKG=$(grep -m 1 '^package ' "$MAIN")
+          cp MainActivity.kt "$MAIN"
+          sed -i "s/^package PLACEHOLDER/$PKG/" "$MAIN"
+          head -n 3 "$MAIN"
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::KEYSTORE_BASE64 is not set: the APK gets a temporary key and cannot update an installed app"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.p12
+          cat > /tmp/sign.kts << 'EOF'
+
+          android {
+              signingConfigs {
+                  create("release") {
+                      storeFile = file("release.p12")
+                      storeType = "pkcs12"
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = "nodeflow"
+                      keyPassword = System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("release")
+                  }
+              }
+          }
+          EOF
+          cat > /tmp/sign.gradle << 'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.p12")
+                      storeType "pkcs12"
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias "nodeflow"
+                      keyPassword System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+          cd app/android/app
+          if [ -f build.gradle.kts ]; then
+            cat /tmp/sign.kts >> build.gradle.kts
+          else
+            cat /tmp/sign.gradle >> build.gradle
+          fi
       - name: Disable Android lint
         run: |
           cd app/android/app
@@ -92,7 +152,15 @@ jobs:
           fi
       - name: Build APK
         working-directory: app
-        run: flutter build apk --release
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Show signature
+        # Отпечаток ключа должен быть одинаковым во всех сборках
+        continue-on-error: true
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -n 1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/app/outputs/flutter-apk/app-release.apk | head -n 3
       - uses: actions/upload-artifact@v4
         with:
           name: diagram-editor-apk
