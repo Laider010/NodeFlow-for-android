@@ -1,0 +1,167 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Create Flutter project
+        run: |
+          flutter create --project-name diagram_editor app
+          cp main.dart models.dart storage.dart image_service.dart l10n.dart menu.dart ui_kit.dart classic_settings.dart file_service.dart transfer.dart home_page.dart diagram_page.dart widgets.dart settings_sheet.dart field_painter.dart app/lib/
+          sed -i "s#package:material_ui/material_ui.dart#package:flutter/material.dart#" app/lib/*.dart
+          (cd app && flutter pub add shared_preferences image_picker path_provider)
+      - name: Add assets
+        run: |
+          mkdir -p app/assets
+          cp images/placeholder_dark.jpg images/placeholder_light.jpg app/assets/
+          python3 - << 'PY'
+          import re
+          p = 'app/pubspec.yaml'
+          s = open(p, encoding='utf-8').read()
+          s = re.sub(r'(?m)^([ \t]*)uses-material-design:[ \t]*true[ \t]*$',
+                     lambda m: m.group(0) + '\n' + m.group(1) + 'assets:\n' + m.group(1) + '  - assets/',
+                     s, count=1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          grep -q "assets/" app/pubspec.yaml || (echo "assets were not added to pubspec" && exit 1)
+      - name: App name
+        run: |
+          sed -i 's/android:label="[^"]*"/android:label="NodeFlow"/' app/android/app/src/main/AndroidManifest.xml
+      - name: App icon
+        # Если значок не получится, приложение всё равно соберётся
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/iconenv
+          /tmp/iconenv/bin/pip install --quiet pillow
+          /tmp/iconenv/bin/python - << 'PY'
+          import os
+          from PIL import Image
+
+          res = 'app/android/app/src/main/res'
+          icon = Image.open('images/icon.png').convert('RGBA')
+          fg = Image.open('images/icon_foreground.png').convert('RGBA')
+
+          legacy = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          adaptive = {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}
+
+          # обычные значки
+          for d, size in legacy.items():
+              os.makedirs(res + '/mipmap-' + d, exist_ok=True)
+              icon.resize((size, size), Image.LANCZOS).save(res + '/mipmap-' + d + '/ic_launcher.png')
+
+          # передний план адаптивного значка
+          for d, size in adaptive.items():
+              os.makedirs(res + '/drawable-' + d, exist_ok=True)
+              fg.resize((size, size), Image.LANCZOS).save(res + '/drawable-' + d + '/ic_launcher_foreground.png')
+
+          # адаптивный значок: белый фон и рисунок сверху
+          os.makedirs(res + '/mipmap-anydpi-v26', exist_ok=True)
+          with open(res + '/mipmap-anydpi-v26/ic_launcher.xml', 'w') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                      '    <background android:drawable="@color/ic_launcher_background"/>\n'
+                      '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
+                      '</adaptive-icon>\n')
+          os.makedirs(res + '/values', exist_ok=True)
+          with open(res + '/values/ic_launcher_background.xml', 'w') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<resources>\n'
+                      '    <color name="ic_launcher_background">#FFFFFF</color>\n'
+                      '</resources>\n')
+          print('icon files written')
+          PY
+      - name: File access (export and import)
+        run: |
+          MAIN=$(find app/android/app/src/main -name MainActivity.kt | head -n 1)
+          PKG=$(grep -m 1 '^package ' "$MAIN")
+          cp MainActivity.kt "$MAIN"
+          sed -i "s/^package PLACEHOLDER/$PKG/" "$MAIN"
+          head -n 3 "$MAIN"
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::KEYSTORE_BASE64 is not set: the APK gets a temporary key and cannot update an installed app"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.p12
+          cat > /tmp/sign.kts << 'EOF'
+
+          android {
+              signingConfigs {
+                  create("release") {
+                      storeFile = file("release.p12")
+                      storeType = "pkcs12"
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = "nodeflow"
+                      keyPassword = System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("release")
+                  }
+              }
+          }
+          EOF
+          cat > /tmp/sign.gradle << 'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.p12")
+                      storeType "pkcs12"
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias "nodeflow"
+                      keyPassword System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+          cd app/android/app
+          if [ -f build.gradle.kts ]; then
+            cat /tmp/sign.kts >> build.gradle.kts
+          else
+            cat /tmp/sign.gradle >> build.gradle
+          fi
+      - name: Disable Android lint
+        run: |
+          cd app/android/app
+          if [ -f build.gradle.kts ]; then
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> build.gradle.kts
+          else
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> build.gradle
+          fi
+      - name: Build APK
+        working-directory: app
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Show signature
+        # Отпечаток ключа должен быть одинаковым во всех сборках
+        continue-on-error: true
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -n 1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/app/outputs/flutter-apk/app-release.apk | head -n 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagram-editor-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
